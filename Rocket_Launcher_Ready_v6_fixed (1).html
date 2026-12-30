@@ -1,0 +1,1238 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Rocket Launcher - لعبة ضربات الجزاء</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800;900&display=swap');
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+        html, body {
+            margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+            font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+            background: radial-gradient(circle at 50% 20%, #0f3b2e 0%, #071b16 65%, #030a08 100%);
+            color: #ffffff; touch-action: none;
+        }
+        #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; }
+        .hud-glass {
+            background: rgba(7, 19, 28, 0.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        }
+        .ps-btn {
+            position: relative; border-radius: 18px; font-weight: 900;
+            transition: transform 0.1s ease, box-shadow 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.55), 0 10px 20px rgba(0, 0, 0, 0.35); cursor: pointer;
+        }
+        .ps-btn:active, .ps-btn.active { transform: translateY(4px); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), 0 4px 10px rgba(0, 0, 0, 0.3); }
+        .ps-square-btn { background: linear-gradient(145deg, #2563eb, #1d4ed8); border: 2px solid #93c5fd; }
+        .ps-square-btn.charging {
+            background: linear-gradient(145deg, #f59e0b, #ea580c); border-color: #fde68a;
+            box-shadow: 0 0 24px rgba(251, 191, 36, 0.85), 0 4px 0 rgba(0, 0, 0, 0.6);
+        }
+        .menu-btn {
+            transition: transform 0.14s ease, box-shadow 0.18s ease, filter 0.18s ease;
+            box-shadow: 0 8px 0 rgba(0, 0, 0, 0.45), 0 14px 26px rgba(0, 0, 0, 0.35);
+        }
+        .menu-btn:hover { filter: brightness(1.06); }
+        .menu-btn:active { transform: translateY(5px); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45); }
+        @keyframes stickerPop {
+            0% { opacity: 0; transform: translate(-50%, -35%) scale(0.35) rotate(-10deg); }
+            55% { opacity: 1; transform: translate(-50%, -54%) scale(1.14) rotate(3deg); }
+            78% { opacity: 1; transform: translate(-50%, -50%) scale(0.98) rotate(-1deg); }
+            100% { opacity: 0; transform: translate(-50%, -68%) scale(1.04) rotate(0deg); }
+        }
+        .sticker-anim { animation: stickerPop 1.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        @keyframes toastSlide {
+            0% { opacity: 0; transform: translate(-50%, -24px) scale(0.95); }
+            12% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            86% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -20px) scale(0.96); }
+        }
+        .toast-anim { animation: toastSlide 3.4s ease forwards; }
+        .analog-base {
+            position: relative; width: 108px; height: 108px; border-radius: 9999px;
+            background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.14), rgba(15, 23, 42, 0.88));
+            border: 2px solid rgba(255, 255, 255, 0.24);
+            box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.7), 0 10px 24px rgba(0, 0, 0, 0.5); touch-action: none;
+        }
+        .analog-knob {
+            position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin-left: -24px; margin-top: -24px;
+            border-radius: 9999px; background: radial-gradient(circle at 32% 28%, #f8fafc, #94a3b8 65%, #334155 100%);
+            border: 2px solid rgba(255, 255, 255, 0.75); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.65);
+            pointer-events: none; transition: transform 0.04s linear;
+        }
+        .analog-knob.r3-knob {
+            background: radial-gradient(circle at 32% 28%, #fde68a, #f59e0b 65%, #9a3412 100%); border-color: #fef08a;
+        }
+        .dir-ltr { direction: ltr; unicode-bidi: isolate; }
+    </style>
+</head>
+<body>
+    <canvas id="game-canvas"></canvas>
+
+    <div id="welcome-toast" class="hidden fixed top-16 left-1/2 z-50 pointer-events-none hud-glass rounded-2xl px-5 py-2.5 border border-emerald-400/50 text-emerald-200 font-black text-sm sm:text-base whitespace-nowrap">
+        <i class="fa-solid fa-rocket text-amber-300 ml-1.5"></i>
+        <span id="welcome-toast-text">أهلا بيك يا لاعب في Rocket Launcher</span>
+    </div>
+
+    <header id="top-hud" class="fixed top-0 inset-x-0 z-30 p-2.5 sm:p-3.5 flex items-center justify-between gap-2 pointer-events-none">
+        <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto flex-wrap">
+            <button id="btn-back-menu" type="button" class="hidden hud-glass hover:bg-white/15 rounded-2xl px-3 py-2 text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer" title="القائمة الرئيسية">
+                <i class="fa-solid fa-house text-amber-300"></i>
+                <span class="hidden sm:inline">القائمة</span>
+            </button>
+            <button id="btn-toggle-mode" type="button" class="hidden hud-glass hover:bg-white/15 rounded-2xl px-3 py-2 text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer">
+                <i class="fa-solid fa-arrow-right-arrow-left text-sky-300"></i>
+                <span id="mode-label">مسدد ⇄ الحارس</span>
+            </button>
+            <button id="btn-toggle-camera" type="button" class="hud-glass hover:bg-white/15 rounded-2xl px-3 py-2 text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer" title="تبديل منظور الكاميرا">
+                <i class="fa-solid fa-video text-emerald-300"></i>
+                <span id="camera-label">خلف اللاعب</span>
+            </button>
+            <button id="btn-toggle-sound" type="button" class="hud-glass hover:bg-white/15 rounded-2xl p-2 sm:px-3 sm:py-2 text-xs sm:text-sm font-black cursor-pointer" title="الصوت">
+                <i id="sound-icon" class="fa-solid fa-volume-high text-emerald-300"></i>
+            </button>
+            <button id="btn-open-settings" type="button" class="hud-glass hover:bg-white/15 rounded-2xl px-3 py-2 text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer">
+                <i class="fa-solid fa-gear text-amber-300"></i>
+                <span class="hidden sm:inline">الإعدادات</span>
+            </button>
+            <button id="btn-owner-panel" type="button" class="hidden hud-glass hover:bg-amber-500/25 rounded-2xl px-3 py-2 text-xs sm:text-sm font-black text-amber-300 border border-amber-400/50 flex items-center gap-1.5 cursor-pointer" title="قائمة المالك">
+                <i class="fa-solid fa-crown"></i>
+                <span>قائمة المالك</span>
+            </button>
+        </div>
+
+        <div id="hud-scoreboard" class="hidden hud-glass rounded-2xl px-3.5 py-1.5 flex items-center gap-3 sm:gap-5 text-xs sm:text-sm font-black">
+            <div class="flex items-center gap-1.5">
+                <span class="text-emerald-300">أنت</span>
+                <span id="score-player" class="text-lg sm:text-xl text-white tabular-nums">0</span>
+            </div>
+            <div class="text-white/40 text-xs">
+                جولة <span id="round-num" class="text-amber-300 tabular-nums">1</span>/5
+            </div>
+            <div class="flex items-center gap-1.5">
+                <span id="score-bot" class="text-lg sm:text-xl text-white tabular-nums">0</span>
+                <span class="text-rose-300">البوت</span>
+            </div>
+            <div id="shots-dots" class="hidden md:flex items-center gap-1 border-r border-white/15 pr-3"></div>
+        </div>
+
+        <div class="flex items-center gap-2 pointer-events-auto mr-auto">
+            <div id="live-update-pill" class="hidden hud-glass rounded-2xl px-2.5 py-1.5 text-[11px] font-black text-amber-300 flex items-center gap-1 border border-amber-400/40">
+                <i class="fa-solid fa-bullhorn"></i>
+                <span id="live-update-pill-text">v2.0</span>
+            </div>
+            <button id="btn-account-badge" type="button" class="hidden hud-glass hover:bg-white/15 rounded-2xl px-3 py-2 text-xs font-black text-emerald-300 flex items-center gap-1.5 cursor-pointer" title="الحساب / الإعدادات">
+                <i id="account-provider-icon" class="fa-brands fa-google text-amber-300"></i>
+                <span id="current-player-badge" class="max-w-[115px] truncate">لاعب</span>
+                <span id="owner-header-badge" class="hidden bg-amber-400 text-slate-950 text-[10px] font-black px-1.5 py-0.5 rounded-md">مالك</span>
+            </button>
+        </div>
+    </header>
+
+    <div id="sticker-goal" class="hidden fixed top-1/2 left-1/2 z-40 pointer-events-none select-none">
+        <div class="px-8 py-4 rounded-3xl bg-gradient-to-br from-amber-300 via-yellow-400 to-orange-500 text-slate-950 font-black text-3xl sm:text-5xl border-4 border-white shadow-[0_16px_45px_rgba(251,191,36,0.75)] flex items-center gap-3 whitespace-nowrap">
+            <i class="fa-solid fa-star text-white drop-shadow"></i>
+            <span>يا بن اللعيبة!</span>
+            <i class="fa-solid fa-fire text-rose-600 drop-shadow"></i>
+        </div>
+    </div>
+
+    <div id="sticker-save" class="hidden fixed top-1/2 left-1/2 z-40 pointer-events-none select-none">
+        <div class="px-8 py-4 rounded-3xl bg-gradient-to-br from-emerald-300 via-teal-400 to-cyan-500 text-slate-950 font-black text-3xl sm:text-5xl border-4 border-white shadow-[0_16px_45px_rgba(45,212,191,0.75)] flex items-center gap-3 whitespace-nowrap">
+            <i class="fa-solid fa-shield-halved text-slate-900"></i>
+            <span>عالمي يا حارس!</span>
+            <i class="fa-solid fa-bolt text-amber-200"></i>
+        </div>
+    </div>
+
+    <div id="shot-banner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none hud-glass rounded-2xl px-5 py-2 text-sm sm:text-lg font-black text-amber-300 border border-amber-300/40 whitespace-nowrap"></div>
+
+    <!-- Account Sign-In Gate -->
+    <div id="account-gate" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="hud-glass rounded-3xl p-6 sm:p-7 max-w-md w-full space-y-5 border border-emerald-400/35">
+            <div class="text-center space-y-1.5">
+                <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 text-2xl shadow-lg">
+                    <i class="fa-solid fa-rocket"></i>
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-white">Rocket Launcher</h1>
+                <p class="text-xs sm:text-sm text-emerald-200/85 font-bold">سجّل بحساب جوجل أو فيسبوك واختر اسم مستخدم غير مكرر</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+                <button type="button" data-provider="google" class="provider-btn ring-4 ring-emerald-400 py-2.5 px-3 rounded-2xl bg-white text-slate-900 font-black text-xs sm:text-sm flex items-center justify-center gap-2 border-2 border-sky-400 cursor-pointer">
+                    <i class="fa-brands fa-google text-rose-500 text-base"></i>
+                    <span>حساب جوجل</span>
+                </button>
+                <button type="button" data-provider="facebook" class="provider-btn py-2.5 px-3 rounded-2xl bg-[#1877f2] text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 border-2 border-blue-200/60 cursor-pointer">
+                    <i class="fa-brands fa-facebook text-white text-base"></i>
+                    <span>حساب فيسبوك</span>
+                </button>
+            </div>
+
+            <form id="account-gate-form" class="space-y-3" novalidate>
+                <div>
+                    <label class="block text-xs font-extrabold text-white/80 mb-1">اسم المستخدم (فريد وغير مكرر)</label>
+                    <input id="gate-username-input" type="text" maxlength="20" placeholder="مثال: كريم_10"
+                           class="w-full bg-slate-900/90 border border-white/25 rounded-2xl px-4 py-3 text-sm font-bold text-white placeholder:text-white/40 focus:outline-none focus:border-emerald-400">
+                </div>
+                <div>
+                    <label class="block text-xs font-extrabold text-white/80 mb-1">البريد الإلكتروني للحساب (اختياري للدخول التلقائي)</label>
+                    <input id="gate-email-input" type="email" maxlength="60" placeholder="player@example.com"
+                           class="w-full bg-slate-900/90 border border-white/25 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-bold text-white placeholder:text-white/40 focus:outline-none focus:border-emerald-400 dir-ltr text-left">
+                </div>
+                <p class="text-[11px] font-bold text-white/55">
+                    صلاحيات المالك مخصصة حصرياً لبريد <span class="dir-ltr text-amber-300/90">omarsameh151215@gmail.com</span>.
+                </p>
+                <p id="gate-error" class="hidden text-xs font-black text-rose-400 bg-rose-950/60 border border-rose-500/40 rounded-xl px-3 py-2"></p>
+                <button type="submit" class="menu-btn w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-black text-base cursor-pointer">
+                    دخول إلى Rocket Launcher
+                </button>
+            </form>
+
+            <div class="flex items-center justify-between gap-2 text-[11px] font-bold">
+                <button id="btn-quick-demo" type="button" class="flex-1 py-2 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-emerald-200 cursor-pointer">
+                    دخول سريع (لاعب تجريبي)
+                </button>
+                <button id="btn-quick-owner" type="button" class="flex-1 py-2 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 cursor-pointer">
+                    دخول حساب المالك
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Menu -->
+    <div id="main-menu" class="hidden fixed inset-0 z-40 bg-slate-950/55 backdrop-blur-[3px] flex items-center justify-center p-4">
+        <div class="hud-glass rounded-3xl p-6 sm:p-8 max-w-md w-full space-y-4 border border-white/20 text-center">
+            <div class="space-y-1">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-black">
+                    <i class="fa-solid fa-futbol"></i>
+                    <span>Rocket Launcher</span>
+                </div>
+                <h2 class="text-2xl sm:text-3xl font-black text-white">القائمة الرئيسية</h2>
+                <p class="text-xs text-white/70 font-bold">اختر وضع اللعب أو ادعُ أصدقاءك قبل انتهاء المهلة</p>
+            </div>
+
+            <div class="space-y-3 pt-1">
+                <button id="btn-play-bot" type="button" class="menu-btn w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 to-green-600 text-white font-black text-lg flex items-center justify-center gap-3 cursor-pointer">
+                    <i class="fa-solid fa-robot text-xl"></i>
+                    <span>العب مع بوت</span>
+                </button>
+                <button id="btn-invite-friend" type="button" class="menu-btn w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-lg flex items-center justify-center gap-3 cursor-pointer">
+                    <i class="fa-solid fa-user-plus text-xl"></i>
+                    <span>اعزم صاحبك</span>
+                </button>
+                <button id="btn-menu-settings" type="button" class="menu-btn w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-slate-700 to-slate-800 border border-white/20 text-white font-black text-base flex items-center justify-center gap-3 cursor-pointer">
+                    <i class="fa-solid fa-gear text-amber-300 text-lg"></i>
+                    <span>الإعدادات</span>
+                </button>
+                <button id="btn-menu-owner" type="button" class="hidden menu-btn w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-amber-500/30 to-yellow-500/20 border-2 border-amber-400/70 text-amber-200 font-black text-base flex items-center justify-center gap-3 cursor-pointer">
+                    <i class="fa-solid fa-crown text-amber-300 text-lg"></i>
+                    <span>قائمة المالك</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Invite Modal -->
+    <div id="invite-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div class="hud-glass rounded-3xl p-5 sm:p-6 max-w-lg w-full max-h-[92vh] overflow-y-auto space-y-4 border border-amber-400/35">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-paper-plane text-amber-300 text-lg"></i>
+                    <h3 class="text-lg sm:text-xl font-black text-white">اعزم صاحبك</h3>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div id="invite-countdown" class="px-3 py-1 rounded-full bg-rose-600 text-white font-black text-xs sm:text-sm tabular-nums">01:30</div>
+                    <button id="btn-close-invite" type="button" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+            </div>
+            <div class="bg-slate-900/95 border border-white/20 rounded-2xl p-3.5 text-sm font-extrabold text-white leading-relaxed text-center select-text space-y-2">
+                <div id="invite-message-text">جاهز يلا مستني اي❤️‍🔥❤️‍🔥 مستنيك في لعبه روكيت لنشر دلوقتي يلا بسرعه عشان الدعوه مدتها 1.30</div>
+                <div id="invite-url-preview" class="text-xs font-bold text-sky-300 break-all dir-ltr bg-black/45 rounded-xl px-2.5 py-1.5"></div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <button id="btn-copy-invite" type="button" class="menu-btn py-2.5 px-2.5 rounded-2xl bg-emerald-600 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"><i class="fa-solid fa-copy"></i><span id="copy-invite-label">نسخ</span></button>
+                <button id="btn-native-share" type="button" class="menu-btn py-2.5 px-2.5 rounded-2xl bg-sky-600 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"><i class="fa-solid fa-share-nodes"></i><span>مشاركة</span></button>
+                <a id="share-whatsapp" target="_blank" rel="noopener noreferrer" class="menu-btn py-2.5 px-2.5 rounded-2xl bg-[#16a34a] font-black text-xs flex items-center justify-center gap-1.5"><i class="fa-brands fa-whatsapp text-sm"></i><span>واتساب</span></a>
+                <a id="share-telegram" target="_blank" rel="noopener noreferrer" class="menu-btn py-2.5 px-2.5 rounded-2xl bg-[#0284c7] font-black text-xs flex items-center justify-center gap-1.5"><i class="fa-brands fa-telegram text-sm"></i><span>تيليجرام</span></a>
+            </div>
+            <div class="bg-white/5 border border-white/15 rounded-2xl p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2"><i class="fa-solid fa-users text-emerald-400"></i><h4 class="text-sm font-black text-white">قائمة الأصدقاء</h4><span id="friends-count-badge" class="bg-emerald-500 text-slate-950 text-[11px] font-black px-2 py-0.5 rounded-full">0</span></div>
+                    <button id="btn-reset-invite-timer" type="button" class="text-[11px] font-black text-amber-300 hover:underline cursor-pointer">إعادة ضبط 01:30</button>
+                </div>
+                <div id="friends-list" class="max-h-36 overflow-y-auto space-y-1.5"></div>
+                <form id="add-friend-form" class="flex gap-1.5 pt-1 border-t border-white/10">
+                    <input id="add-friend-input" type="text" maxlength="20" placeholder="أضف صديق باسم فريد..." class="flex-1 bg-slate-900/90 border border-white/20 rounded-xl px-3 py-2 text-xs font-bold text-white placeholder:text-white/40 focus:outline-none focus:border-emerald-400">
+                    <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer">إضافة</button>
+                </form>
+                <p id="add-friend-error" class="hidden text-[11px] font-bold text-rose-400"></p>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+                <button id="btn-simulate-friend-join" type="button" class="flex-1 py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black cursor-pointer">محاكاة قبول صديق للدعوة وإضافته</button>
+            </div>
+            <p id="invite-feedback" class="hidden text-center text-xs font-black text-emerald-300"></p>
+        </div>
+    </div>
+
+    <!-- Maintenance Modal -->
+    <div id="maintenance-modal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="hud-glass rounded-3xl p-6 max-w-md w-full text-center space-y-4 border border-rose-500/45">
+            <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-rose-500/20 border border-rose-400/50 text-rose-300 text-2xl"><i class="fa-solid fa-server"></i></div>
+            <h3 id="maintenance-title" class="text-xl font-black text-rose-300">السيرفر متوقف للصيانة</h3>
+            <p id="maintenance-reason" class="text-xs sm:text-sm font-bold text-white/85 leading-relaxed">يقوم المالك حالياً بتنزيل تحديث جديد على Rocket Launcher.</p>
+            <div class="flex gap-2 pt-1">
+                <button id="btn-maintenance-menu" type="button" class="flex-1 py-3 rounded-2xl bg-white/15 hover:bg-white/25 font-black text-sm cursor-pointer">القائمة الرئيسية</button>
+                <button id="btn-maintenance-switch" type="button" class="py-3 px-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm cursor-pointer">دخول حساب المالك</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Owner Panel -->
+    <div id="owner-panel-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div class="hud-glass rounded-3xl p-5 sm:p-6 max-w-lg w-full max-h-[92vh] overflow-y-auto space-y-4 border-2 border-amber-400/55">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-crown text-amber-300 text-xl"></i>
+                    <div><h3 class="text-lg sm:text-xl font-black text-amber-300">قائمة المالك</h3><p class="text-[11px] font-bold text-white/65 dir-ltr text-left">omarsameh151215@gmail.com</p></div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="owner-server-status-pill" class="px-2.5 py-1 rounded-full bg-emerald-500 text-slate-950 text-[11px] font-black">ON</span>
+                    <button id="btn-close-owner-panel" type="button" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+            </div>
+            <div class="bg-white/5 rounded-2xl p-3.5 border border-amber-400/30 space-y-2.5">
+                <div class="text-xs sm:text-sm font-black text-white flex items-center gap-1.5"><i class="fa-solid fa-power-off text-rose-400"></i><span>إيقاف / تشغيل التطبيق (Kill-Switch)</span></div>
+                <div class="grid grid-cols-3 gap-1.5">
+                    <button type="button" data-server-status="ON" class="owner-status-btn py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer">تشغيل (ON)</button>
+                    <button type="button" data-server-status="MAINTENANCE" class="owner-status-btn py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-black cursor-pointer">صيانة</button>
+                    <button type="button" data-server-status="OFF" class="owner-status-btn py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer">إيقاف (OFF)</button>
+                </div>
+                <input id="owner-lock-message" type="text" maxlength="120" placeholder="رسالة القفل / الصيانة للاعبين..." class="w-full bg-slate-900/90 border border-white/20 rounded-xl px-3 py-2 text-xs font-bold text-white placeholder:text-white/40 focus:outline-none focus:border-amber-400">
+            </div>
+            <div class="bg-slate-950/60 border border-sky-400/30 rounded-2xl p-3.5 space-y-2.5">
+                <div class="text-xs sm:text-sm font-black text-sky-300 flex items-center gap-1.5"><i class="fa-solid fa-cloud-arrow-up"></i><span>تنزيل تحديث للتطبيق (Push Update)</span></div>
+                <div class="flex gap-2">
+                    <input id="owner-update-version" type="text" maxlength="16" placeholder="v2.4.0" class="w-28 bg-slate-900 border border-white/20 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-amber-400 dir-ltr text-left">
+                    <input id="owner-update-notes" type="text" maxlength="100" placeholder="ملاحظات التحديث..." class="flex-1 bg-slate-900 border border-white/20 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-amber-400">
+                </div>
+                <label class="flex items-center gap-2 text-xs font-bold text-white/80 cursor-pointer"><input id="owner-force-reload" type="checkbox" class="rounded accent-amber-400"><span>إجبار اللاعبين على إعادة التحميل بعد التحديث</span></label>
+                <button id="btn-push-update" type="button" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-black cursor-pointer">بث التحديث للاعبين</button>
+            </div>
+            <div class="bg-white/5 border border-white/15 rounded-2xl p-3.5 space-y-1.5">
+                <div class="text-xs font-black text-white/80">سجل المالك (Audit Log)</div>
+                <div id="owner-audit-log" class="max-h-28 overflow-y-auto space-y-1 text-[11px] font-bold text-white/80 bg-black/35 rounded-xl p-2.5"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div class="hud-glass rounded-3xl p-5 sm:p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto space-y-4 border border-white/20">
+            <div class="flex items-center justify-between">
+                <h3 class="text-xl font-black text-white flex items-center gap-2"><i class="fa-solid fa-gear text-amber-300"></i><span>الإعدادات (Settings)</span></h3>
+                <button id="btn-close-settings" type="button" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="bg-white/5 rounded-2xl p-3.5 border border-white/10 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="text-[11px] font-bold text-white/60">الحساب المسجل حالياً</div>
+                        <div id="settings-account-name" class="text-sm font-black text-emerald-300 truncate">غير مسجل</div>
+                        <div id="settings-account-meta" class="text-[11px] font-bold text-white/65 truncate"></div>
+                    </div>
+                    <span id="settings-provider-badge" class="px-2.5 py-1 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-black shrink-0">—</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-switch-account" type="button" class="py-2 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-black cursor-pointer">تبديل الحساب</button>
+                    <button id="btn-sign-out" type="button" class="py-2 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-black cursor-pointer">تسجيل الخروج</button>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <button id="settings-camera-btn" type="button" class="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"><i class="fa-solid fa-video text-emerald-300"></i><span id="settings-camera-label">الكاميرا: خلف اللاعب</span></button>
+                <button id="settings-mode-btn" type="button" class="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"><i class="fa-solid fa-arrow-right-arrow-left text-sky-300"></i><span id="settings-mode-label">مسدد ⇄ الحارس</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Match Over -->
+    <div id="match-over-modal" class="hidden fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="hud-glass rounded-3xl p-6 max-w-sm w-full text-center space-y-4 border border-amber-300/40">
+            <div id="match-result-icon" class="text-5xl">🏆</div>
+            <h3 id="match-result-title" class="text-2xl font-black text-amber-300">فوز رائع!</h3>
+            <p id="match-result-score" class="text-sm font-bold text-white/85">النتيجة: 0 - 0</p>
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button id="btn-rematch" type="button" class="menu-btn py-3 rounded-2xl bg-emerald-500 text-slate-950 font-black text-sm cursor-pointer">مباراة جديدة</button>
+                <button id="btn-match-menu" type="button" class="menu-btn py-3 rounded-2xl bg-white/15 text-white font-black text-sm cursor-pointer">القائمة</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Shooter Controls -->
+    <div id="shooter-controls" class="hidden fixed bottom-3 inset-x-0 z-30 px-3 flex flex-col items-center gap-2 pointer-events-none">
+        <div id="power-bar-wrap" class="hidden w-full max-w-md hud-glass rounded-2xl p-2 border border-white/25">
+            <div class="relative h-4 rounded-xl overflow-hidden bg-slate-900" style="background: linear-gradient(90deg, #22c55e 0%, #84cc16 38%, #eab308 68%, #ef4444 100%);">
+                <div id="power-marker-line" class="absolute top-0 bottom-0 w-[3px] bg-white shadow-[0_0_10px_#ffffff]" style="left: 0%;"></div>
+            </div>
+            <div class="flex justify-between text-[10px] font-black text-white/80 mt-1 px-0.5"><span>هادئ</span><span>مثالي</span><span>صاروخي</span></div>
+        </div>
+        <div class="flex items-center justify-center gap-2.5 sm:gap-3 pointer-events-auto">
+            <button id="btn-shot-l1" type="button" class="ps-btn px-3.5 py-3 bg-slate-800/95 border-2 border-emerald-400 text-emerald-300 text-xs sm:text-sm flex flex-col items-center"><span>L1</span><span class="text-[10px] text-white/80">لوب</span></button>
+            <button id="btn-shot-l2" type="button" class="ps-btn px-3.5 py-3 bg-slate-800/95 border-2 border-cyan-400 text-cyan-300 text-xs sm:text-sm flex flex-col items-center"><span>L2</span><span class="text-[10px] text-white/80">ترافيلا</span></button>
+            <button id="btn-shot-square" type="button" class="ps-btn ps-square-btn px-6 py-3.5 text-white text-base sm:text-lg flex items-center gap-2"><span class="inline-block w-4 h-4 border-2 border-white rounded-[3px]"></span><span id="square-btn-label">باور / شوت</span></button>
+            <button id="btn-shot-r2" type="button" class="ps-btn px-3.5 py-3 bg-slate-800/95 border-2 border-fuchsia-400 text-fuchsia-300 text-xs sm:text-sm flex flex-col items-center"><span>R2</span><span class="text-[10px] text-white/80">فنيس</span></button>
+        </div>
+    </div>
+
+    <!-- Goalkeeper Controls -->
+    <div id="goalkeeper-controls" class="hidden fixed bottom-3 inset-x-0 z-30 px-4 sm:px-8 flex items-end justify-between pointer-events-none">
+        <div class="flex flex-col items-center gap-1 pointer-events-auto">
+            <div id="stick-l3" class="analog-base"><div id="knob-l3" class="analog-knob"></div></div>
+            <span class="hud-glass px-2.5 py-0.5 rounded-full text-[11px] font-black text-emerald-300">L3 تحرك</span>
+        </div>
+        <div class="flex flex-col items-center gap-1 pointer-events-auto">
+            <div id="stick-r3" class="analog-base border-amber-300/45"><div id="knob-r3" class="analog-knob r3-knob"></div></div>
+            <span class="hud-glass px-2.5 py-0.5 rounded-full text-[11px] font-black text-amber-300">R3 ارتماء</span>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        'use strict';
+
+        const $ = (id) => document.getElementById(id);
+        const INVITE_PHRASE = 'جاهز يلا مستني اي❤️‍🔥❤️‍🔥 مستنيك في لعبه روكيت لنشر دلوقتي يلا بسرعه عشان الدعوه مدتها 1.30';
+        const OWNER_EMAIL = 'omarsameh151215@gmail.com';
+        const memoryStore = new Map();
+
+        const STORAGE_KEYS = {
+            SESSION: 'rocket_launcher_session_v6',
+            ACCOUNTS: 'rocket_launcher_accounts_v6',
+            USED_NAMES: 'rocket_launcher_used_names_v6',
+            FRIENDS: 'rocket_launcher_friends_v6',
+            SERVER: 'rocket_launcher_server_v6'
+        };
+
+        function readStorage(key, fallback) {
+            try {
+                const raw = window.localStorage.getItem(key);
+                if (raw !== null) return JSON.parse(raw);
+            } catch (_) {}
+            return memoryStore.has(key) ? memoryStore.get(key) : fallback;
+        }
+
+        function writeStorage(key, value) {
+            memoryStore.set(key, value);
+            try { window.localStorage.setItem(key, JSON.stringify(value)); } catch (_) {}
+        }
+
+        function removeStorage(key) {
+            memoryStore.delete(key);
+            try { window.localStorage.removeItem(key); } catch (_) {}
+        }
+
+        function normalizeName(name) { return String(name || '').trim().replace(/\s+/g, ' '); }
+        function normalizeEmail(email) { return String(email || '').trim().toLowerCase(); }
+        function escapeHtml(str) {
+            return String(str).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+        }
+
+        // Audio
+        let audioCtx = null, soundEnabled = true;
+        function ensureAudio() {
+            if (!soundEnabled) return null;
+            try {
+                if (!audioCtx) {
+                    const Ctx = window.AudioContext || window.webkitAudioContext;
+                    if (Ctx) audioCtx = new Ctx();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+                return audioCtx;
+            } catch (_) { return null; }
+        }
+
+        function playTone(type, f1, f2, dur, vol) {
+            const ctx = ensureAudio();
+            if (!ctx) return;
+            try {
+                const now = ctx.currentTime;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(f1, now);
+                osc.frequency.exponentialRampToValueAtTime(f2, now + dur);
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.02);
+                osc.connect(gain).connect(ctx.destination);
+                osc.start(now); osc.stop(now + dur + 0.03);
+            } catch (_) {}
+        }
+
+        // State
+        let selectedProvider = 'google';
+        let currentAccount = readStorage(STORAGE_KEYS.SESSION, null);
+        let accountsRegistry = readStorage(STORAGE_KEYS.ACCOUNTS, []);
+        let usedNames = readStorage(STORAGE_KEYS.USED_NAMES, []);
+        let friends = readStorage(STORAGE_KEYS.FRIENDS, [
+            { name: 'أحمد_9', status: 'متاح' },
+            { name: 'عمر_الهداف', status: 'متاح' }
+        ]);
+        let serverState = readStorage(STORAGE_KEYS.SERVER, {
+            status: 'ON',
+            version: 'v2.0',
+            notes: 'النسخة المستقرة لبطولة ضربات الجزاء',
+            forceReload: false,
+            auditLog: ['[النظام] السيرفر يعمل بحالة ON']
+        });
+
+        function isOwner(account) { return Boolean(account && normalizeEmail(account.email) === OWNER_EMAIL); }
+
+        function saveAllState() {
+            if (currentAccount) writeStorage(STORAGE_KEYS.SESSION, currentAccount);
+            else removeStorage(STORAGE_KEYS.SESSION);
+            writeStorage(STORAGE_KEYS.ACCOUNTS, accountsRegistry);
+            writeStorage(STORAGE_KEYS.USED_NAMES, usedNames);
+            writeStorage(STORAGE_KEYS.FRIENDS, friends);
+            writeStorage(STORAGE_KEYS.SERVER, serverState);
+        }
+
+        function appendAudit(msg) {
+            const t = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+            serverState.auditLog.unshift(`[${t}] ${msg}`);
+            serverState.auditLog = serverState.auditLog.slice(0, 15);
+            saveAllState();
+        }
+
+        function showWelcomeToast(acc) {
+            const toast = $('welcome-toast');
+            $('welcome-toast-text').textContent = `أهلا بيك يا ${acc.username} في Rocket Launcher`;
+            toast.classList.remove('hidden', 'toast-anim');
+            void toast.offsetWidth;
+            toast.classList.add('toast-anim');
+            setTimeout(() => toast.classList.add('hidden'), 3450);
+        }
+
+        function syncAccountUI() {
+            const badgeBtn = $('btn-account-badge');
+            const owner = isOwner(currentAccount);
+
+            if (!currentAccount) {
+                badgeBtn.classList.add('hidden');
+                $('live-update-pill').classList.add('hidden');
+                $('btn-owner-panel').classList.add('hidden');
+                $('btn-menu-owner').classList.add('hidden');
+                $('owner-panel-modal').classList.add('hidden');
+                $('settings-account-name').textContent = 'غير مسجل';
+                $('settings-account-meta').textContent = '';
+                $('settings-provider-badge').textContent = '—';
+                return;
+            }
+
+            badgeBtn.classList.remove('hidden');
+            $('current-player-badge').textContent = currentAccount.username;
+            $('account-provider-icon').className = currentAccount.provider === 'facebook'
+                ? 'fa-brands fa-facebook text-sky-400'
+                : 'fa-brands fa-google text-amber-300';
+
+            $('owner-header-badge').classList.toggle('hidden', !owner);
+            $('btn-owner-panel').classList.toggle('hidden', !owner);
+            $('btn-menu-owner').classList.toggle('hidden', !owner);
+            if (!owner) $('owner-panel-modal').classList.add('hidden');
+
+            $('settings-account-name').textContent = currentAccount.username;
+            $('settings-account-meta').textContent = currentAccount.email || 'حساب سريع';
+            $('settings-provider-badge').textContent = currentAccount.provider === 'facebook' ? 'Facebook' : 'Google';
+
+            $('live-update-pill').classList.remove('hidden');
+            $('live-update-pill-text').textContent = serverState.version || 'v2.0';
+
+            const pill = $('owner-server-status-pill');
+            if (serverState.status === 'ON') {
+                pill.textContent = 'ON'; pill.className = 'px-2.5 py-1 rounded-full bg-emerald-500 text-slate-950 text-[11px] font-black';
+            } else if (serverState.status === 'MAINTENANCE') {
+                pill.textContent = 'MAINTENANCE'; pill.className = 'px-2.5 py-1 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black';
+            } else {
+                pill.textContent = 'OFF'; pill.className = 'px-2.5 py-1 rounded-full bg-rose-500 text-white text-[11px] font-black';
+            }
+
+            $('owner-audit-log').innerHTML = (serverState.auditLog || []).length
+                ? serverState.auditLog.map((l) => `<div class="border-b border-white/10 pb-1 last:border-b-0">${escapeHtml(l)}</div>`).join('')
+                : '<div class="text-white/50">لا توجد سجلات.</div>';
+        }
+
+        function checkServerBlocked() {
+            if (serverState.status === 'ON' || isOwner(currentAccount)) return false;
+            $('maintenance-title').textContent = serverState.status === 'OFF' ? 'تم إيقاف التطبيق بالكامل' : 'التطبيق في وضع الصيانة';
+            $('maintenance-reason').textContent = serverState.notes
+                ? `رسالة المالك (${serverState.version || 'تحديث'}): ${serverState.notes}`
+                : 'يقوم المالك حالياً بتنزيل تحديث جديد على Rocket Launcher.';
+            $('maintenance-modal').classList.remove('hidden');
+            return true;
+        }
+
+        function completeSignIn(username, email, provider) {
+            ensureAudio();
+            const cleanName = normalizeName(username);
+            const cleanEmail = normalizeEmail(email);
+            const activeProvider = provider || selectedProvider || 'google';
+            const errEl = $('gate-error');
+
+            if (cleanEmail === OWNER_EMAIL) {
+                const existingOwner = accountsRegistry.find((a) => normalizeEmail(a.email) === OWNER_EMAIL);
+                const ownerAccount = {
+                    username: cleanName.length >= 2 ? cleanName : (existingOwner && existingOwner.username) || 'Omar_Owner',
+                    email: OWNER_EMAIL,
+                    provider: activeProvider
+                };
+                if (existingOwner) {
+                    existingOwner.username = ownerAccount.username;
+                    existingOwner.provider = ownerAccount.provider;
+                } else {
+                    accountsRegistry.push(ownerAccount);
+                }
+                errEl.classList.add('hidden');
+                currentAccount = ownerAccount;
+                saveAllState();
+                syncAccountUI();
+                $('maintenance-modal').classList.add('hidden');
+                $('account-gate').classList.add('hidden');
+                $('main-menu').classList.remove('hidden');
+                showWelcomeToast(ownerAccount);
+                return true;
+            }
+
+            if (cleanName.length < 2) {
+                errEl.textContent = 'اكتب اسم مستخدم من حرفين على الأقل.';
+                errEl.classList.remove('hidden');
+                return false;
+            }
+
+            const lowerName = cleanName.toLowerCase();
+            let account = accountsRegistry.find((a) => {
+                if (normalizeEmail(a.email) === OWNER_EMAIL) return false;
+                const sameEmail = cleanEmail && normalizeEmail(a.email) === cleanEmail;
+                const sameUser = normalizeName(a.username).toLowerCase() === lowerName;
+                return sameEmail || sameUser;
+            });
+
+            if (!account) {
+                account = {
+                    username: cleanName,
+                    email: cleanEmail || `${lowerName.replace(/\s+/g, '_')}@${activeProvider}.local`,
+                    provider: activeProvider
+                };
+                accountsRegistry.push(account);
+                if (!usedNames.some((n) => normalizeName(n).toLowerCase() === lowerName)) {
+                    usedNames.push(cleanName);
+                }
+            } else {
+                account.provider = activeProvider;
+                if (cleanEmail) account.email = cleanEmail;
+            }
+
+            errEl.classList.add('hidden');
+            currentAccount = account;
+            saveAllState();
+            syncAccountUI();
+            $('account-gate').classList.add('hidden');
+            $('main-menu').classList.remove('hidden');
+            showWelcomeToast(account);
+            checkServerBlocked();
+            return true;
+        }
+
+        document.querySelectorAll('.provider-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                selectedProvider = btn.getAttribute('data-provider') || 'google';
+                document.querySelectorAll('.provider-btn').forEach((b) => b.classList.remove('ring-4', 'ring-emerald-400'));
+                btn.classList.add('ring-4', 'ring-emerald-400');
+                $('gate-error').classList.add('hidden');
+            });
+        });
+
+        $('account-gate-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            completeSignIn($('gate-username-input').value, $('gate-email-input').value, selectedProvider);
+        });
+
+        $('btn-quick-demo').addEventListener('click', () => {
+            const demoName = `كابتن_${Math.floor(100 + Math.random() * 899)}`;
+            $('gate-username-input').value = demoName;
+            $('gate-email-input').value = '';
+            completeSignIn(demoName, '', selectedProvider);
+        });
+
+        $('btn-quick-owner').addEventListener('click', () => {
+            $('gate-username-input').value = 'Omar_Owner';
+            $('gate-email-input').value = OWNER_EMAIL;
+            completeSignIn('Omar_Owner', OWNER_EMAIL, 'google');
+        });
+
+        function openAccountGate(prefillName, prefillEmail) {
+            $('account-gate').classList.remove('hidden');
+            $('main-menu').classList.add('hidden');
+            $('settings-modal').classList.add('hidden');
+            $('owner-panel-modal').classList.add('hidden');
+            $('gate-username-input').value = prefillName || '';
+            $('gate-email-input').value = prefillEmail || '';
+            $('gate-error').classList.add('hidden');
+        }
+
+        function openOwnerPanel() {
+            if (!isOwner(currentAccount)) { $('owner-panel-modal').classList.add('hidden'); return; }
+            $('owner-lock-message').value = serverState.notes || '';
+            $('owner-force-reload').checked = Boolean(serverState.forceReload);
+            syncAccountUI();
+            $('owner-panel-modal').classList.remove('hidden');
+        }
+
+        $('btn-owner-panel').addEventListener('click', openOwnerPanel);
+        $('btn-menu-owner').addEventListener('click', openOwnerPanel);
+        $('btn-close-owner-panel').addEventListener('click', () => $('owner-panel-modal').classList.add('hidden'));
+
+        document.querySelectorAll('.owner-status-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                if (!isOwner(currentAccount)) return;
+                serverState.status = btn.getAttribute('data-server-status');
+                const customMsg = normalizeName($('owner-lock-message').value);
+                if (customMsg) serverState.notes = customMsg;
+                appendAudit(`تغيير حالة التطبيق إلى ${serverState.status} (${OWNER_EMAIL})`);
+                syncAccountUI();
+            });
+        });
+
+        $('btn-push-update').addEventListener('click', () => {
+            if (!isOwner(currentAccount)) return;
+            const ver = normalizeName($('owner-update-version').value) || 'v2.4.0';
+            const notes = normalizeName($('owner-update-notes').value) || 'تحسينات جديدة للتطبيق';
+            serverState.version = ver;
+            serverState.notes = notes;
+            serverState.forceReload = Boolean($('owner-force-reload').checked);
+            appendAudit(`تنزيل وبث تحديث ${ver}: ${notes}`);
+            $('owner-update-version').value = '';
+            $('owner-update-notes').value = '';
+            syncAccountUI();
+            showWelcomeToast({ username: `${currentAccount.username} • تحديث ${ver}` });
+        });
+
+        $('btn-maintenance-menu').addEventListener('click', () => { $('maintenance-modal').classList.add('hidden'); $('main-menu').classList.remove('hidden'); });
+        $('btn-maintenance-switch').addEventListener('click', () => { $('maintenance-modal').classList.add('hidden'); openAccountGate('Omar_Owner', OWNER_EMAIL); });
+        $('btn-switch-account').addEventListener('click', () => openAccountGate('', ''));
+        $('btn-sign-out').addEventListener('click', () => { currentAccount = null; saveAllState(); syncAccountUI(); openAccountGate('', ''); });
+
+        // Invite & Friends
+        let inviteSecondsLeft = 90, inviteTimerInterval = null;
+        function getInviteRoomCode() {
+            const key = 'rocket_launcher_invite_code_v6';
+            let code = readStorage(key, null);
+            if (!code) {
+                code = 'RL-' + Math.random().toString(36).substring(2, 7).toUpperCase();
+                writeStorage(key, code);
+            }
+            return code;
+        }
+        function getGameUrl() {
+            const code = getInviteRoomCode();
+            try {
+                const loc = window.location;
+                if (loc && (loc.protocol === 'https:' || loc.protocol === 'http:')) {
+                    const url = new URL(loc.href);
+                    url.searchParams.set('invite', code);
+                    return url.toString();
+                }
+            } catch (_) {}
+            return `https://rocket-launcher.game/penalty-shootout?invite=${encodeURIComponent(code)}`;
+        }
+        function consumeInviteFromUrl() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const code = params.get('invite');
+                if (!code) return;
+                showWelcomeToast({ username: `دعوة غرفة ${code}` });
+            } catch (_) {}
+        }
+        function getFullInviteText() { return `${INVITE_PHRASE}\n${getGameUrl()}`; }
+        function formatTimer(sec) { return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; }
+        function startInviteTimer() {
+            if (inviteTimerInterval) clearInterval(inviteTimerInterval);
+            $('invite-countdown').textContent = formatTimer(inviteSecondsLeft);
+            inviteTimerInterval = setInterval(() => {
+                if (inviteSecondsLeft > 0) { inviteSecondsLeft -= 1; $('invite-countdown').textContent = formatTimer(inviteSecondsLeft); }
+                else { clearInterval(inviteTimerInterval); inviteTimerInterval = null; }
+            }, 1000);
+        }
+        function refreshInviteShareLinks() {
+            const url = getGameUrl(), fullText = getFullInviteText();
+            $('invite-url-preview').textContent = url;
+            $('share-whatsapp').href = `https://wa.me/?text=${encodeURIComponent(fullText)}`;
+            $('share-telegram').href = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(INVITE_PHRASE)}`;
+        }
+        function renderFriendsList() {
+            const list = $('friends-list');
+            $('friends-count-badge').textContent = String(friends.length);
+            if (!friends.length) { list.innerHTML = '<div class="text-xs text-white/50 text-center py-2">لا يوجد أصدقاء بعد.</div>'; return; }
+            list.innerHTML = friends.map((f, idx) => `
+                <div class="flex items-center justify-between bg-slate-900/80 border border-white/10 rounded-xl px-3 py-2 text-xs">
+                    <div class="flex items-center gap-2 min-w-0"><span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span><span class="font-black text-white truncate">${escapeHtml(f.name)}</span><span class="text-[10px] text-emerald-300/80 font-bold">${escapeHtml(f.status || 'متاح')}</span></div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" data-invite-friend="${idx}" class="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 font-black cursor-pointer">دعوة</button>
+                        <button type="button" data-remove-friend="${idx}" class="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 font-black cursor-pointer">×</button>
+                    </div>
+                </div>`).join('');
+            list.querySelectorAll('[data-invite-friend]').forEach((btn) => btn.addEventListener('click', () => {
+                const f = friends[Number(btn.getAttribute('data-invite-friend'))];
+                if (!f) return;
+                inviteSecondsLeft = 90; startInviteTimer();
+                $('invite-feedback').textContent = `تم إرسال دعوة (01:30) إلى ${f.name}`;
+                $('invite-feedback').classList.remove('hidden');
+            }));
+            list.querySelectorAll('[data-remove-friend]').forEach((btn) => btn.addEventListener('click', () => {
+                friends.splice(Number(btn.getAttribute('data-remove-friend')), 1);
+                saveAllState(); renderFriendsList();
+            }));
+        }
+
+        $('btn-invite-friend').addEventListener('click', () => {
+            if (checkServerBlocked()) return;
+            refreshInviteShareLinks(); renderFriendsList();
+            inviteSecondsLeft = 90; startInviteTimer();
+            $('invite-feedback').classList.add('hidden');
+            $('invite-modal').classList.remove('hidden');
+        });
+        $('btn-close-invite').addEventListener('click', () => $('invite-modal').classList.add('hidden'));
+        $('btn-reset-invite-timer').addEventListener('click', () => { inviteSecondsLeft = 90; startInviteTimer(); });
+        $('btn-copy-invite').addEventListener('click', () => {
+            const text = getFullInviteText();
+            const done = () => {
+                $('copy-invite-label').textContent = 'تم النسخ!';
+                setTimeout(() => { $('copy-invite-label').textContent = 'نسخ'; }, 1600);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(done).catch(() => {
+                    const ta = document.createElement('textarea'); ta.value = text;
+                    document.body.appendChild(ta); ta.select();
+                    try { document.execCommand('copy'); } catch (_) {}
+                    document.body.removeChild(ta);
+                    done();
+                });
+            } else {
+                const ta = document.createElement('textarea'); ta.value = text;
+                document.body.appendChild(ta); ta.select();
+                try { document.execCommand('copy'); } catch (_) {}
+                document.body.removeChild(ta);
+                done();
+            }
+        });
+        $('btn-native-share').addEventListener('click', () => {
+            if (navigator.share) navigator.share({ title: 'Rocket Launcher', text: INVITE_PHRASE, url: getGameUrl() }).catch(() => {});
+            else $('btn-copy-invite').click();
+        });
+        $('add-friend-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const name = normalizeName($('add-friend-input').value), err = $('add-friend-error');
+            if (name.length < 2) { err.textContent = 'اكتب اسم صديق صحيح.'; err.classList.remove('hidden'); return; }
+            if (friends.some((f) => normalizeName(f.name).toLowerCase() === name.toLowerCase())) { err.textContent = 'موجود بالفعل.'; err.classList.remove('hidden'); return; }
+            err.classList.add('hidden'); friends.push({ name, status: 'متاح' }); $('add-friend-input').value = '';
+            saveAllState(); renderFriendsList();
+        });
+        $('btn-simulate-friend-join').addEventListener('click', () => {
+            const candidate = `صديق_${Math.floor(100 + Math.random() * 899)}`;
+            friends.push({ name: candidate, status: 'قبل الدعوة' }); saveAllState(); renderFriendsList();
+            $('invite-feedback').textContent = `انضم ${candidate} إلى قائمة الأصدقاء!`; $('invite-feedback').classList.remove('hidden');
+        });
+
+        // Menu & Mode
+        let inGame = false, playerMode = 'shooter', cameraView = 'behind';
+        function syncCameraLabels() {
+            const text = cameraView === 'behind' ? 'خلف اللاعب' : 'كلاسيكي';
+            $('camera-label').textContent = text;
+            $('settings-camera-label').textContent = `الكاميرا: ${text}`;
+        }
+        function syncModeLabels() {
+            $('mode-label').textContent = 'مسدد ⇄ الحارس';
+            $('settings-mode-label').textContent = `الوضع الحالي: ${playerMode === 'shooter' ? 'مسدد' : 'حارس'}`;
+            if (!inGame) { $('shooter-controls').classList.add('hidden'); $('goalkeeper-controls').classList.add('hidden'); return; }
+            $('shooter-controls').classList.toggle('hidden', playerMode !== 'shooter');
+            $('goalkeeper-controls').classList.toggle('hidden', playerMode !== 'goalkeeper');
+        }
+        function toggleCameraView() { cameraView = cameraView === 'behind' ? 'classic' : 'behind'; syncCameraLabels(); }
+        function togglePlayerMode() { playerMode = playerMode === 'shooter' ? 'goalkeeper' : 'shooter'; cancelPowerCharge(); resetRoundBallAndPlayers(); syncModeLabels(); }
+
+        $('btn-toggle-camera').addEventListener('click', toggleCameraView);
+        $('settings-camera-btn').addEventListener('click', toggleCameraView);
+        $('btn-toggle-mode').addEventListener('click', togglePlayerMode);
+        $('settings-mode-btn').addEventListener('click', togglePlayerMode);
+        $('btn-toggle-sound').addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            $('sound-icon').className = soundEnabled ? 'fa-solid fa-volume-high text-emerald-300' : 'fa-solid fa-volume-xmark text-rose-400';
+        });
+        $('btn-open-settings').addEventListener('click', () => { syncAccountUI(); $('settings-modal').classList.remove('hidden'); });
+        $('btn-menu-settings').addEventListener('click', () => { syncAccountUI(); $('settings-modal').classList.remove('hidden'); });
+        $('btn-account-badge').addEventListener('click', () => { syncAccountUI(); $('settings-modal').classList.remove('hidden'); });
+        $('btn-close-settings').addEventListener('click', () => $('settings-modal').classList.add('hidden'));
+
+        let scorePlayer = 0, scoreBot = 0, round = 1, shotHistory = [], matchOver = false;
+        const maxRounds = 5;
+
+        function startMatch() {
+            if (checkServerBlocked()) return;
+            ensureAudio();
+            inGame = true; scorePlayer = 0; scoreBot = 0; round = 1; shotHistory = []; matchOver = false;
+            $('match-over-modal').classList.add('hidden'); $('main-menu').classList.add('hidden');
+            $('hud-scoreboard').classList.remove('hidden'); $('btn-back-menu').classList.remove('hidden'); $('btn-toggle-mode').classList.remove('hidden');
+            updateScoreboard(); resetRoundBallAndPlayers(); syncModeLabels();
+        }
+        $('btn-play-bot').addEventListener('click', startMatch);
+        $('btn-rematch').addEventListener('click', startMatch);
+        $('btn-back-menu').addEventListener('click', () => {
+            inGame = false; cancelPowerCharge();
+            $('hud-scoreboard').classList.add('hidden'); $('shooter-controls').classList.add('hidden'); $('goalkeeper-controls').classList.add('hidden');
+            $('btn-back-menu').classList.add('hidden'); $('btn-toggle-mode').classList.add('hidden'); $('match-over-modal').classList.add('hidden');
+            $('main-menu').classList.remove('hidden');
+        });
+        $('btn-match-menu').addEventListener('click', () => $('btn-back-menu').click());
+
+        // Canvas Engine
+        const canvas = $('game-canvas'), ctx = canvas.getContext('2d');
+        let viewW = 1280, viewH = 720;
+        function resizeCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            viewW = Math.max(320, window.innerWidth); viewH = Math.max(240, window.innerHeight);
+            canvas.width = Math.floor(viewW * dpr); canvas.height = Math.floor(viewH * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        window.addEventListener('resize', resizeCanvas); resizeCanvas();
+
+        function updateScoreboard() {
+            $('score-player').textContent = String(scorePlayer);
+            $('score-bot').textContent = String(scoreBot);
+            $('round-num').textContent = String(Math.min(round, maxRounds));
+            $('shots-dots').innerHTML = shotHistory.map((r) => `<span class="w-2.5 h-2.5 rounded-full ${r === 'goal' ? 'bg-emerald-400' : 'bg-rose-500'}"></span>`).join('');
+        }
+
+        const GOAL_HALF_W = 0.42, GOAL_HEIGHT = 0.36;
+        const ball = { x: 0, y: 0.06, z: 0.78, vx: 0, vy: 0, vz: 0, spin: 0, radius: 0.05, state: 'idle', trail: [] };
+        const striker = { x: 0.12, z: 0.94, runProgress: 0, kicking: false, shotType: 'normal', lean: 0 };
+        const keeper = { x: 0, depth: 0.04, diving: false, diveDir: 0, diveTimer: 0, targetX: 0, targetDepth: 0.04 };
+
+        let aimTarget = { x: 0.35, y: 0.42 }, selectedShotType = 'normal';
+        let powerCharging = false, powerValue = 0.5, powerDir = 1;
+        let roundResolved = false, resolveTimer = 0, crowdCheerTimer = 0, netRipple = 0;
+
+        function cancelPowerCharge() {
+            powerCharging = false; $('power-bar-wrap').classList.add('hidden');
+            $('btn-shot-square').classList.remove('charging'); $('square-btn-label').textContent = 'باور / شوت';
+        }
+
+        function resetRoundBallAndPlayers() {
+            roundResolved = false; resolveTimer = 0; netRipple = 0; cancelPowerCharge();
+            ball.x = 0; ball.y = 0.06; ball.z = 0.78; ball.vx = 0; ball.vy = 0; ball.vz = 0; ball.spin = 0; ball.state = 'idle'; ball.trail = [];
+            striker.x = 0.12; striker.z = 0.94; striker.runProgress = 0; striker.kicking = false; striker.lean = 0;
+            keeper.x = 0; keeper.depth = 0.04; keeper.diving = false; keeper.diveDir = 0; keeper.diveTimer = 0; keeper.targetX = 0; keeper.targetDepth = 0.04;
+            if (playerMode === 'goalkeeper') aimTarget = { x: Math.random() * 1.6 - 0.8, y: Math.random() * 0.72 + 0.14 };
+        }
+
+        function setShotType(type) {
+            selectedShotType = type;
+            ['l1', 'l2', 'r2'].forEach((k) => $('btn-shot-' + k).classList.remove('active', 'ring-2', 'ring-white'));
+            if (type === 'lob') $('btn-shot-l1').classList.add('active', 'ring-2', 'ring-white');
+            if (type === 'trivela') $('btn-shot-l2').classList.add('active', 'ring-2', 'ring-white');
+            if (type === 'finesse') $('btn-shot-r2').classList.add('active', 'ring-2', 'ring-white');
+        }
+        $('btn-shot-l1').addEventListener('click', () => setShotType(selectedShotType === 'lob' ? 'normal' : 'lob'));
+        $('btn-shot-l2').addEventListener('click', () => setShotType(selectedShotType === 'trivela' ? 'normal' : 'trivela'));
+        $('btn-shot-r2').addEventListener('click', () => setShotType(selectedShotType === 'finesse' ? 'normal' : 'finesse'));
+
+        $('btn-shot-square').addEventListener('click', () => {
+            if (!inGame || playerMode !== 'shooter' || ball.state !== 'idle' || matchOver) return;
+            ensureAudio();
+            if (!powerCharging) {
+                powerCharging = true; powerValue = 0.05; powerDir = 1;
+                $('power-bar-wrap').classList.remove('hidden'); $('btn-shot-square').classList.add('charging'); $('square-btn-label').textContent = 'ثبّت الشوت!';
+            } else {
+                const chosenPower = powerValue; cancelPowerCharge();
+                launchShot(aimTarget.x, aimTarget.y, chosenPower, selectedShotType);
+            }
+        });
+
+        function launchShot(tx, ty, power, type) {
+            striker.shotType = type; striker.kicking = true; striker.runProgress = 0.15;
+            striker.lean = type === 'trivela' ? -0.35 : type === 'finesse' ? 0.35 : 0;
+            const flightTime = type === 'lob' ? 0.85 : (0.62 - power * 0.16);
+            const targetX = Math.max(-0.98, Math.min(0.98, tx)) * GOAL_HALF_W;
+            const targetY = type === 'lob' ? Math.max(0.68, ty * 0.92 + 0.25) : Math.max(0.08, Math.min(0.92, ty)) * GOAL_HEIGHT;
+            let curveOffset = 0;
+            if (type === 'trivela') { curveOffset = targetX >= 0 ? -0.18 : 0.18; ball.spin = targetX >= 0 ? -1 : 1; }
+            else if (type === 'finesse') { curveOffset = targetX >= 0 ? 0.20 : -0.20; ball.spin = targetX >= 0 ? 1 : -1; }
+            else ball.spin = 0;
+            ball.vx = (targetX - ball.x - curveOffset * 0.5) / flightTime;
+            ball.vz = -(ball.z / flightTime);
+            const gravity = type === 'lob' ? 2.2 : 3.0;
+            ball.vy = (targetY - ball.y + 0.5 * gravity * flightTime * flightTime) / flightTime;
+            ball.gravity = gravity; ball.curveForce = curveOffset * 2.2; ball.state = 'flying';
+            playTone(type === 'lob' ? 'sine' : 'triangle', type === 'finesse' ? 210 : 165, 42, 0.16, 0.28);
+            if (!keeper.diving && Math.random() < (playerMode === 'shooter' ? 0.68 : 0.45)) {
+                keeper.targetX = Math.max(-GOAL_HALF_W + 0.06, Math.min(GOAL_HALF_W - 0.06, targetX + (Math.random() - 0.5) * 0.14));
+                keeper.diving = true; keeper.diveDir = keeper.targetX >= keeper.x ? 1 : -1;
+            }
+        }
+
+        function projectWorld(x, y, z) {
+            const horizonY = cameraView === 'behind' ? viewH * 0.27 : viewH * 0.22;
+            const groundBaseY = viewH * 0.93;
+            const t = Math.max(0.05, Math.min(1.5, z / 1.25));
+            const depthFactor = 1 / (0.58 + t * 1.12);
+            const px = viewW * 0.5 + x * viewW * 0.40 * depthFactor;
+            const py = horizonY + (groundBaseY - horizonY) * Math.pow(t, 0.72) - y * viewH * 0.36 * depthFactor;
+            return { x: px, y: py, scale: depthFactor };
+        }
+
+        function handleCanvasAim(clientX, clientY) {
+            if (!inGame || playerMode !== 'shooter' || ball.state !== 'idle' || matchOver) return;
+            const gl = projectWorld(-GOAL_HALF_W, 0, 0).x, gr = projectWorld(GOAL_HALF_W, 0, 0).x;
+            const gb = projectWorld(0, 0, 0).y, gt = projectWorld(0, GOAL_HEIGHT, 0).y;
+            aimTarget.x = Math.max(-1.05, Math.min(1.05, (((clientX - gl) / Math.max(1, gr - gl)) * 2 - 1)));
+            aimTarget.y = Math.max(0.06, Math.min(1.02, 1 - ((clientY - gt) / Math.max(1, gb - gt))));
+        }
+        canvas.addEventListener('pointerdown', (e) => { ensureAudio(); handleCanvasAim(e.clientX, e.clientY); });
+        canvas.addEventListener('pointermove', (e) => { if (e.buttons > 0) handleCanvasAim(e.clientX, e.clientY); });
+
+        const l3Vec = { x: 0, y: 0 }, r3Vec = { x: 0, y: 0 };
+        function setupAnalogStick(baseId, knobId, vec, onDive) {
+            const base = $(baseId), knob = $(knobId);
+            let pid = null; const maxR = 30;
+            function upd(cx, cy) {
+                const r = base.getBoundingClientRect();
+                let dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
+                const d = Math.hypot(dx, dy);
+                if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+                vec.x = dx / maxR; vec.y = dy / maxR;
+                knob.style.transform = `translate(${dx}px, ${dy}px)`;
+            }
+            base.addEventListener('pointerdown', (e) => { ensureAudio(); pid = e.pointerId; base.setPointerCapture(pid); upd(e.clientX, e.clientY); if (onDive && Math.hypot(vec.x, vec.y) > 0.35) triggerKeeperDive(vec.x, vec.y); });
+            base.addEventListener('pointermove', (e) => { if (e.pointerId !== pid) return; upd(e.clientX, e.clientY); if (onDive && Math.hypot(vec.x, vec.y) > 0.45 && !keeper.diving) triggerKeeperDive(vec.x, vec.y); });
+            const rel = (e) => { if (e.pointerId !== pid) return; pid = null; vec.x = 0; vec.y = 0; knob.style.transform = 'translate(0px, 0px)'; };
+            base.addEventListener('pointerup', rel); base.addEventListener('pointercancel', rel);
+        }
+        function triggerKeeperDive(dx, dy) {
+            if (!inGame || playerMode !== 'goalkeeper' || keeper.diving) return;
+            keeper.diving = true; keeper.diveDir = dx >= 0 ? 1 : -1;
+            keeper.targetX = Math.max(-GOAL_HALF_W + 0.04, Math.min(GOAL_HALF_W - 0.04, keeper.x + dx * 0.36));
+            keeper.targetDepth = Math.max(0.02, Math.min(0.26, keeper.depth + (-dy) * 0.12));
+            keeper.diveTimer = 0.65;
+        }
+        setupAnalogStick('stick-l3', 'knob-l3', l3Vec, null);
+        setupAnalogStick('stick-r3', 'knob-r3', r3Vec, true);
+
+        const keysDown = new Set();
+        window.addEventListener('keydown', (e) => {
+            const k = e.key.toLowerCase(); keysDown.add(k);
+            if (!inGame) return;
+            if (playerMode === 'shooter') {
+                if (k === ' ') { e.preventDefault(); $('btn-shot-square').click(); }
+                if (k === 'q') setShotType('lob'); if (k === 'e') setShotType('trivela'); if (k === 'f') setShotType('finesse');
+                if (k === 'arrowleft' || k === 'a') aimTarget.x = Math.max(-1.05, aimTarget.x - 0.08);
+                if (k === 'arrowright' || k === 'd') aimTarget.x = Math.min(1.05, aimTarget.x + 0.08);
+                if (k === 'arrowup' || k === 'w') aimTarget.y = Math.min(1.02, aimTarget.y + 0.08);
+                if (k === 'arrowdown' || k === 's') aimTarget.y = Math.max(0.06, aimTarget.y - 0.08);
+            } else if (k === 'i' || k === 'j' || k === 'k' || k === 'l') {
+                triggerKeeperDive((k === 'l' ? 1 : k === 'j' ? -1 : 0), (k === 'k' ? 1 : k === 'i' ? -1 : 0));
+            }
+        });
+        window.addEventListener('keyup', (e) => keysDown.delete(e.key.toLowerCase()));
+
+        function showSticker(id) { const el = $(id); el.classList.remove('hidden', 'sticker-anim'); void el.offsetWidth; el.classList.add('sticker-anim'); setTimeout(() => el.classList.add('hidden'), 1880); }
+        function showShotBanner(text) { const el = $('shot-banner'); el.textContent = text; el.classList.remove('hidden'); setTimeout(() => el.classList.add('hidden'), 1750); }
+
+        function finishRound(outcome) {
+            if (roundResolved) return; roundResolved = true; resolveTimer = 1.65;
+            if (playerMode === 'shooter') {
+                shotHistory.push(outcome === 'goal' ? 'goal' : 'miss');
+                if (outcome === 'goal') { scorePlayer += 1; crowdCheerTimer = 2.0; playTone('triangle', 659, 1046, 0.35, 0.16); showSticker('sticker-goal'); showShotBanner('هدف رائع!'); }
+                else { showSticker('sticker-save'); showShotBanner(outcome === 'saved' ? 'تصدّي من الحارس!' : 'خارج المرمى!'); }
+            } else if (outcome === 'goal') { scoreBot += 1; crowdCheerTimer = 2.0; playTone('triangle', 523, 784, 0.3, 0.14); showShotBanner('هدف للبوت!'); }
+            else { scorePlayer += 1; playTone('sawtooth', 130, 48, 0.14, 0.22); showSticker('sticker-save'); showShotBanner('تصدّي عالمي!'); }
+            updateScoreboard();
+        }
+
+        let lastTime = performance.now(), simTime = 0;
+        function updateSimulation(dt) {
+            simTime += dt;
+            if (crowdCheerTimer > 0) crowdCheerTimer = Math.max(0, crowdCheerTimer - dt);
+            if (netRipple > 0) netRipple = Math.max(0, netRipple - dt * 2.4);
+            if (powerCharging) { powerValue += powerDir * dt * 1.45; if (powerValue >= 1 || powerValue <= 0) powerDir *= -1; $('power-marker-line').style.left = `${(powerValue * 100).toFixed(1)}%`; }
+
+            if (inGame && playerMode === 'goalkeeper' && !keeper.diving) {
+                let mx = l3Vec.x, my = l3Vec.y;
+                if (keysDown.has('a') || keysDown.has('arrowleft')) mx -= 1;
+                if (keysDown.has('d') || keysDown.has('arrowright')) mx += 1;
+                if (keysDown.has('w') || keysDown.has('arrowup')) my -= 1;
+                if (keysDown.has('s') || keysDown.has('arrowdown')) my += 1;
+                keeper.x = Math.max(-GOAL_HALF_W + 0.05, Math.min(GOAL_HALF_W - 0.05, keeper.x + mx * dt * 0.65));
+                keeper.depth = Math.max(0.02, Math.min(0.28, keeper.depth + (-my) * dt * 0.36));
+            }
+
+            if (striker.kicking && striker.runProgress < 1) {
+                striker.runProgress = Math.min(1, striker.runProgress + dt * 2.8);
+                striker.z = 0.94 - striker.runProgress * 0.18;
+                striker.x = 0.12 * (1 - striker.runProgress);
+            }
+
+            if (inGame && playerMode === 'goalkeeper' && ball.state === 'idle' && !roundResolved && !matchOver) {
+                striker.runProgress += dt * 0.72;
+                striker.z = 0.94 - Math.min(1, striker.runProgress) * 0.18;
+                striker.x = 0.12 * (1 - Math.min(1, striker.runProgress));
+                if (striker.runProgress >= 1) launchShot(aimTarget.x, aimTarget.y, 0.55 + Math.random() * 0.4, ['normal', 'lob', 'trivela', 'finesse'][Math.floor(Math.random() * 4)]);
+            }
+
+            if (ball.state === 'flying' || ball.state === 'deflected') {
+                ball.trail.push({ x: ball.x, y: ball.y, z: ball.z });
+                if (ball.trail.length > 14) ball.trail.shift();
+                if (ball.state === 'flying') { ball.vx += (ball.curveForce || 0) * dt * 0.65; ball.vy -= (ball.gravity || 3.0) * dt; }
+                else { ball.vy -= 5.8 * dt; ball.vx *= 0.99; ball.vz *= 0.99; }
+                ball.x += ball.vx * dt; ball.y += ball.vy * dt; ball.z += ball.vz * dt;
+                if (ball.y < ball.radius) { ball.y = ball.radius; ball.vy = Math.abs(ball.vy) * (ball.state === 'deflected' ? 0.58 : 0.35); }
+                if (ball.state === 'flying' && Math.abs(ball.z - keeper.depth) < 0.10) {
+                    if (Math.abs(ball.x - keeper.x) < (keeper.diving ? 0.28 : 0.18) && ball.y < (keeper.diving ? 0.44 : 0.36)) {
+                        ball.state = 'deflected';
+                        const a = (Math.random() - 0.5) * Math.PI * 1.3, sp = 1.2 + Math.random() * 0.9;
+                        ball.vx = Math.sin(a) * sp; ball.vz = Math.abs(Math.cos(a)) * sp * 0.8 + 0.45; ball.vy = 0.7 + Math.random() * 1.1;
+                        playTone('sawtooth', 130, 48, 0.14, 0.22); finishRound('saved');
+                    }
+                }
+                if (ball.state === 'flying' && ball.z <= 0.01) {
+                    if (Math.abs(ball.x) <= GOAL_HALF_W && ball.y <= GOAL_HEIGHT) {
+                        ball.state = 'net'; ball.vx *= 0.12; ball.vy *= 0.12; ball.vz = -0.22; netRipple = 1.0; finishRound('goal');
+                    } else { ball.state = 'deflected'; ball.vz = 0.65; finishRound('miss'); }
+                }
+            } else if (ball.state === 'net') { ball.x += ball.vx * dt; ball.y = Math.max(ball.radius, ball.y + ball.vy * dt); ball.vy -= 4.0 * dt; }
+
+            if (keeper.diving) {
+                keeper.x += (keeper.targetX - keeper.x) * Math.min(1, dt * 8.5);
+                keeper.depth += (keeper.targetDepth - keeper.depth) * Math.min(1, dt * 6.0);
+                keeper.diveTimer -= dt;
+                if (keeper.diveTimer <= 0 && ball.state !== 'flying') keeper.diving = false;
+            }
+
+            if (roundResolved) {
+                resolveTimer -= dt;
+                if (resolveTimer <= 0) {
+                    if (round >= maxRounds && scorePlayer !== scoreBot) {
+                        matchOver = true;
+                        $('match-result-icon').textContent = scorePlayer > scoreBot ? '🏆' : '⚽';
+                        $('match-result-title').textContent = scorePlayer > scoreBot ? 'مبروك! فزت بالمباراة' : 'حظ أوفر في المباراة القادمة';
+                        $('match-result-score').textContent = `النتيجة النهائية: ${scorePlayer} - ${scoreBot}`;
+                        $('match-over-modal').classList.remove('hidden');
+                    } else { round += 1; updateScoreboard(); resetRoundBallAndPlayers(); }
+                }
+            }
+        }
+
+        function drawStadium() {
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, viewH * 0.45);
+            skyGrad.addColorStop(0, '#040b16'); skyGrad.addColorStop(1, '#102a43');
+            ctx.fillStyle = skyGrad; ctx.fillRect(0, 0, viewW, viewH);
+            const colors = ['#38bdf8', '#f87171', '#facc15', '#34d399', '#c084fc'];
+            for (let t = 0; t < 5; t++) {
+                const y = viewH * 0.16 - t * 16;
+                for (let c = 0; c < Math.ceil(viewW / 24); c++) {
+                    const wave = Math.sin(simTime * (crowdCheerTimer > 0 ? 14 : 4.2) + c * 0.55 + t) * (crowdCheerTimer > 0 ? 7 : 2.5);
+                    ctx.fillStyle = colors[(c + t * 2) % colors.length];
+                    ctx.beginPath(); ctx.arc(c * 24 + (t % 2) * 10, y + wave, 5, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+            const boardY = viewH * 0.22;
+            ctx.fillStyle = '#0f172a'; ctx.fillRect(0, boardY, viewW, 22);
+            ctx.fillStyle = '#22c55e'; ctx.font = '900 11px Cairo, sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText('ROCKET LAUNCHER  •  CHAMPIONS PENALTY  •  ROCKET LAUNCHER', viewW * 0.5, boardY + 15);
+            const turfGrad = ctx.createLinearGradient(0, boardY + 22, 0, viewH);
+            turfGrad.addColorStop(0, '#15803d'); turfGrad.addColorStop(0.55, '#16a34a'); turfGrad.addColorStop(1, '#14532d');
+            ctx.fillStyle = turfGrad; ctx.fillRect(0, boardY + 22, viewW, viewH - (boardY + 22));
+            const spot = projectWorld(0, 0, 0.78);
+            ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.arc(spot.x, spot.y, 4.5 * spot.scale, 0, Math.PI * 2); ctx.fill();
+        }
+
+        function drawGoalAndNet() {
+            const bl = projectWorld(-GOAL_HALF_W, 0, 0), br = projectWorld(GOAL_HALF_W, 0, 0);
+            const tl = projectWorld(-GOAL_HALF_W, GOAL_HEIGHT, 0), tr = projectWorld(GOAL_HALF_W, GOAL_HEIGHT, 0);
+            const backL = projectWorld(-GOAL_HALF_W * 0.88, 0, -0.20), backR = projectWorld(GOAL_HALF_W * 0.88, 0, -0.20);
+            const backTL = projectWorld(-GOAL_HALF_W * 0.88, GOAL_HEIGHT * 0.9, -0.20), backTR = projectWorld(GOAL_HALF_W * 0.88, GOAL_HEIGHT * 0.9, -0.20);
+            const rippleOffset = Math.sin(simTime * 36) * netRipple * 12;
+            ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.1;
+            for (let i = 0; i <= 12; i++) {
+                const u = i / 12;
+                ctx.beginPath();
+                ctx.moveTo(tl.x + (tr.x - tl.x) * u, tl.y);
+                ctx.lineTo(backTL.x + (backTR.x - backTL.x) * u + rippleOffset, backTL.y);
+                ctx.lineTo(backL.x + (backR.x - backL.x) * u + rippleOffset, backL.y);
+                ctx.stroke();
+            }
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 6.5; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(bl.x, bl.y); ctx.lineTo(tl.x, tl.y); ctx.lineTo(tr.x, tr.y); ctx.lineTo(br.x, br.y); ctx.stroke();
+            if (inGame && playerMode === 'shooter' && !matchOver) {
+                const tx = bl.x + ((aimTarget.x + 1) * 0.5) * (br.x - bl.x);
+                const ty = bl.y - aimTarget.y * (bl.y - tl.y);
+                ctx.save(); ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.8; ctx.beginPath(); ctx.arc(tx, ty, 16, 0, Math.PI * 2); ctx.stroke();
+                ctx.fillStyle = 'rgba(253,224,71,0.22)'; ctx.fill(); ctx.restore();
+            }
+        }
+
+        function drawGoalkeeper() {
+            const p = projectWorld(keeper.x, 0, keeper.depth), s = p.scale * 0.56;
+            ctx.save(); ctx.translate(p.x, p.y);
+            if (keeper.diving) { ctx.rotate(keeper.diveDir * 1.05); ctx.translate(0, -14 * s); }
+            ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(0, 2, 24 * s, 7 * s, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 8.5 * s;
+            ctx.beginPath(); ctx.moveTo(-8 * s, -32 * s); ctx.lineTo(-10 * s, 0); ctx.moveTo(8 * s, -32 * s); ctx.lineTo(10 * s, 0); ctx.stroke();
+            ctx.fillStyle = '#facc15'; ctx.fillRect(-17 * s, -74 * s, 34 * s, 44 * s);
+            ctx.fillStyle = '#0f172a'; ctx.font = `900 ${Math.round(13 * s)}px Cairo, sans-serif`; ctx.textAlign = 'center'; ctx.fillText('1', 0, -48 * s);
+            ctx.strokeStyle = '#facc15'; ctx.lineWidth = 7.5 * s;
+            ctx.beginPath(); ctx.moveTo(-17 * s, -68 * s); ctx.lineTo(-36 * s, -50 * s); ctx.moveTo(17 * s, -68 * s); ctx.lineTo(36 * s, -50 * s); ctx.stroke();
+            ctx.fillStyle = '#ec4899'; ctx.beginPath(); ctx.arc(-38 * s, -48 * s, 6.5 * s, 0, Math.PI * 2); ctx.arc(38 * s, -48 * s, 6.5 * s, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.arc(0, -86 * s, 11 * s, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+        }
+
+        function drawPlayer10() {
+            const p = projectWorld(striker.x, 0, striker.z), s = p.scale * 0.96;
+            ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(striker.lean);
+            const stride = Math.sin(simTime * 16) * (striker.kicking ? 11 : 0);
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 9 * s;
+            ctx.beginPath(); ctx.moveTo(-8.5 * s, -36 * s); ctx.lineTo(-8.5 * s, -stride * s * 0.4); ctx.moveTo(8.5 * s, -36 * s); ctx.lineTo(8.5 * s, stride * s * 0.4); ctx.stroke();
+            ctx.fillStyle = '#e11d48'; ctx.fillRect(-18.5 * s, -80 * s, 37 * s, 46 * s);
+            ctx.fillStyle = '#ffffff'; ctx.font = `900 ${Math.round(15 * s)}px Cairo, sans-serif`; ctx.textAlign = 'center'; ctx.fillText('10', 0, -52 * s);
+            ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.arc(0, -93 * s, 12 * s, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+        }
+
+        function drawBall() {
+            for (let i = 0; i < ball.trail.length; i++) {
+                const pt = projectWorld(ball.trail[i].x, ball.trail[i].y, ball.trail[i].z);
+                const alpha = (i + 1) / ball.trail.length * 0.35;
+                ctx.fillStyle = ball.spin > 0 ? `rgba(232,121,249,${alpha})` : ball.spin < 0 ? `rgba(34,211,238,${alpha})` : `rgba(255,255,255,${alpha})`;
+                ctx.beginPath(); ctx.arc(pt.x, pt.y, Math.max(2.5, 10 * pt.scale * (i / ball.trail.length)), 0, Math.PI * 2); ctx.fill();
+            }
+            const p = projectWorld(ball.x, ball.y, ball.z), g = projectWorld(ball.x, 0, ball.z), r = Math.max(5, 14 * p.scale);
+            ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.beginPath(); ctx.ellipse(g.x, g.y, r * 0.95, r * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(simTime * (ball.state === 'idle' ? 0 : 18));
+            ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.8; ctx.stroke();
+            ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        }
+
+        function frame(now) {
+            const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now;
+            updateSimulation(dt); drawStadium(); drawGoalAndNet(); drawGoalkeeper(); drawBall(); drawPlayer10();
+            requestAnimationFrame(frame);
+        }
+
+        syncAccountUI(); syncCameraLabels(); syncModeLabels(); refreshInviteShareLinks(); renderFriendsList(); consumeInviteFromUrl();
+        if (currentAccount) { $('account-gate').classList.add('hidden'); $('main-menu').classList.remove('hidden'); showWelcomeToast(currentAccount); checkServerBlocked(); }
+        else { $('account-gate').classList.remove('hidden'); $('main-menu').classList.add('hidden'); }
+        requestAnimationFrame(frame);
+    })();
+    </script>
+</body>
+</html>
